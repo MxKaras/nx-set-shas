@@ -24,6 +24,10 @@ inputs:
   last-successful-event:
     description: 'The type of event to check for the last successful commit corresponding to that workflow-id, e.g. push, pull_request, release etc'
     default: 'push'
+  deployment-environment:
+    description: 'When using `last-successful-event: deployment`, use the last successful commit from a deployment to this environment.'
+    required: false
+    default: ''
   working-directory:
     description: 'The directory where your repository is located'
     default: '.'

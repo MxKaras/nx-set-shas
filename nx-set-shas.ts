@@ -13,6 +13,7 @@ process.env.GITHUB_TOKEN = core.getInput('gh-token');
 const mainBranchName = core.getInput('main-branch-name');
 const errorOnNoSuccessfulWorkflow = core.getBooleanInput('error-on-no-successful-workflow');
 const lastSuccessfulEvent = core.getInput('last-successful-event');
+const deploymentEnvironment = core.getInput('deployment-environment');
 const workingDirectory = core.getInput('working-directory');
 const workflowId = core.getInput('workflow-id');
 const fallbackSHA = core.getInput('fallback-sha');
@@ -63,6 +64,7 @@ let BASE_SHA: string;
         repo,
         mainBranchName,
         lastSuccessfulEvent,
+        deploymentEnvironment,
       );
     } catch (e) {
       core.setFailed(e.message);
@@ -168,6 +170,7 @@ async function findSuccessfulCommit(
   repo: string,
   branch: string,
   lastSuccessfulEvent: string,
+  deploymentEnvironment: string,
 ): Promise<string | undefined> {
   const octokit = github.getOctokit(process.env.GITHUB_TOKEN);
   if (!workflow_id) {
@@ -199,6 +202,39 @@ async function findSuccessfulCommit(
     .then(({ data: { workflow_runs } }) =>
       workflow_runs.map((run: { head_sha: any }) => run.head_sha),
     );
+
+  // filter SHAs for environment
+  if (deploymentEnvironment && lastSuccessfulEvent === 'deployment') {
+    const deployments = await octokit.rest.repos
+      .listDeployments({
+        owner,
+        repo,
+        environment: deploymentEnvironment,
+      })
+      .then(({ data }) => data);
+
+    const shasForEnv = [];
+
+    // Each sha will have a corresponding deployment, but may not be for the selected environment.
+    // Each deployment does not necessarily have a corresponding entry in `shas`.
+    for (const sha of shas) {
+      for (const deployment of deployments) {
+        if (deployment.sha === sha) {
+          shasForEnv.push(sha);
+        }
+      }
+    }
+
+    if (shasForEnv.length > 0) {
+      return await findExistingCommit(octokit, branch, shasForEnv);
+    } else {
+      process.stdout.write('\n');
+      process.stdout.write(
+        `Could not find a deployment for environment '${deploymentEnvironment}'.\n`,
+      );
+      process.stdout.write(`Defaulting to the last deployment on ${mainBranchName}\n`);
+    }
+  }
 
   return await findExistingCommit(octokit, branch, shas);
 }
